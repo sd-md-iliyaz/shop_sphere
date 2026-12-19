@@ -10,8 +10,9 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 import os
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, unquote, parse_qs
 from decouple import config, Csv
+from django.core.exceptions import ImproperlyConfigured
 
 from pathlib import Path
 
@@ -30,12 +31,12 @@ SECRET_KEY = config('SECRET_KEY')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = config('DEBUG', default=False, cast=bool)
 
-ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1', cast=Csv())
+ALLOWED_HOSTS = [h for h in config('ALLOWED_HOSTS', default='localhost,127.0.0.1', cast=Csv()) if h]
 RAILWAY_PUBLIC_DOMAIN = os.environ.get('RAILWAY_PUBLIC_DOMAIN')
 if RAILWAY_PUBLIC_DOMAIN and RAILWAY_PUBLIC_DOMAIN not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(RAILWAY_PUBLIC_DOMAIN)
 
-CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv())
+CSRF_TRUSTED_ORIGINS = [o for o in config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv()) if o]
 if RAILWAY_PUBLIC_DOMAIN:
     railway_origin = f'https://{RAILWAY_PUBLIC_DOMAIN}'
     if railway_origin not in CSRF_TRUSTED_ORIGINS:
@@ -92,28 +93,54 @@ WSGI_APPLICATION = 'ecommerce_main.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASE_URL = config('DATABASE_URL', default=' ')
+DATABASE_URL = config('DATABASE_URL', default='').strip()
 if DATABASE_URL:
     parsed_db = urlparse(DATABASE_URL)
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.postgresql',
-            'NAME': parsed_db.path.lstrip('/'),
-            'USER': unquote(parsed_db.username or ''),
-            'PASSWORD': unquote(parsed_db.password or ''),
-            'HOST': parsed_db.hostname or 'localhost',
-            'PORT': str(parsed_db.port or '5432'),
-        }
+    db_name = unquote(parsed_db.path.lstrip('/'))
+    if parsed_db.scheme not in ('postgres', 'postgresql') or not db_name or not parsed_db.hostname:
+        raise ImproperlyConfigured(
+            'DATABASE_URL is invalid. Expected format: postgresql://USER:PASSWORD@HOST:PORT/DB_NAME'
+        )
+    db_config = {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': db_name,
+        'USER': unquote(parsed_db.username or ''),
+        'PASSWORD': unquote(parsed_db.password or ''),
+        'HOST': parsed_db.hostname,
+        'PORT': str(parsed_db.port or '5432'),
     }
+    query_params = parse_qs(parsed_db.query)
+    if 'sslmode' in query_params:
+        db_config['OPTIONS'] = {'sslmode': query_params['sslmode'][0]}
+    DATABASES = {'default': db_config}
 else:
+    db_name = config('DB_NAME', default='').strip() or config('PGDATABASE', default='').strip()
+    db_user = config('DB_USER', default='').strip() or config('PGUSER', default='').strip()
+    db_password = config('DB_PASSWORD', default='') or config('PGPASSWORD', default='')
+    db_host = config('DB_HOST', default='').strip() or config('PGHOST', default='').strip() or 'localhost'
+    db_port = config('DB_PORT', default='').strip() or config('PGPORT', default='').strip() or '5432'
+
+    missing_db_vars = [
+        name for name, value in (
+            ('DB_NAME / PGDATABASE', db_name),
+            ('DB_USER / PGUSER', db_user),
+            ('DB_PASSWORD / PGPASSWORD', db_password),
+        ) if not value
+    ]
+    if missing_db_vars:
+        raise ImproperlyConfigured(
+            'Database configuration is missing. Set DATABASE_URL (on Railway: '
+            '${{Postgres.DATABASE_URL}}) or define: ' + ', '.join(missing_db_vars) + '.'
+        )
+
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.postgresql',
-            'NAME': config('DB_NAME'),
-            'USER': config('DB_USER'),
-            'PASSWORD': config('DB_PASSWORD'),
-            'HOST': config('DB_HOST', default='localhost'),
-            'PORT': config('DB_PORT', default='5432'),
+            'NAME': db_name,
+            'USER': db_user,
+            'PASSWORD': db_password,
+            'HOST': db_host,
+            'PORT': db_port,
         }
     }
 
@@ -165,11 +192,13 @@ MAILERS = {
     },
 }
 
-CORS_ALLOWED_ORIGINS = config(
-    'CORS_ALLOWED_ORIGINS',
-    default='http://localhost:5173,http://127.0.0.1:5173',
-    cast=Csv()
-)
+CORS_ALLOWED_ORIGINS = [
+    origin for origin in config(
+        'CORS_ALLOWED_ORIGINS',
+        default='http://localhost:5173,http://127.0.0.1:5173',
+        cast=Csv()
+    ) if origin
+]
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR /'media'
