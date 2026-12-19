@@ -36,16 +36,18 @@ axiosInstance.interceptors.response.use(
         ){
             originalRequest.retry=true;
             const refreshToken=localStorage.getItem('refreshToken')
+            if(!refreshToken){
+                localStorage.removeItem('accessToken')
+                return Promise.reject(error);
+            }
             try{
                 const response=await axiosInstance.post('/token/refresh/',{refresh : refreshToken})
                 localStorage.setItem('accessToken',response.data.access)
-                console.log('accessToken',response.data.access)
                 originalRequest.headers['Authorization']=`Bearer ${response.data.access}`
                 return axiosInstance(originalRequest)
-            }catch(error){
+            }catch{
                 localStorage.removeItem('accessToken')
                 localStorage.removeItem('refreshToken')
-
             }
         }
         return Promise.reject(error);

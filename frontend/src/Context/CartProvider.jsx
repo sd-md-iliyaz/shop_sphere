@@ -5,7 +5,7 @@ const CartProvider = ({children}) => {
     const [cart,setCart]=useState(() => {
         try {
           return JSON.parse(localStorage.getItem('cart')) || []
-        } catch (error) {
+        } catch {
           return []
         }
     })

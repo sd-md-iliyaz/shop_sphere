@@ -11,15 +11,23 @@ from rest_framework.response import Response
 from django.db import transaction
 from decimal import Decimal
 import razorpay
+import requests
 from django.conf import settings
 
-#initialize razorpay 
-client = razorpay.Client(
-    auth=(
-        settings.RAZORPAY_KEY_ID,
-        settings.RAZORPAY_KEY_SECRET
+def get_razorpay_client():
+    """
+    Create a fresh Razorpay client with retries enabled and Connection: close
+    so idle/stale keep-alive sockets don't raise RemoteDisconnected errors.
+    """
+    session = requests.Session()
+    session.headers.update({'Connection': 'close'})
+    rzp_client = razorpay.Client(
+        session=session,
+        auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET),
+        max_retries=3,
     )
-)
+    rzp_client.retry_enabled = True
+    return rzp_client, session
 
 # Create your views here.
 def home(request):
@@ -234,12 +242,19 @@ class CreateRazorpayOrderView(generics.GenericAPIView):
             # 4. Convert rupees to paise
             amount_paise = int(total * 100)
 
-            # 5. Create Razorpay order outside DB transaction to avoid holding locks
-            razorpay_order = client.order.create({
-                'amount': amount_paise,
-                'currency': 'INR',
-                'receipt': f'order_{order.id}'
-            })
+            # 5. Create Razorpay order outside DB transaction using a fresh resilient session
+            rzp_client, session = get_razorpay_client()
+            try:
+                razorpay_order = rzp_client.order.create(
+                    {
+                        'amount': amount_paise,
+                        'currency': 'INR',
+                        'receipt': f'order_{order.id}'
+                    },
+                    timeout=15,
+                )
+            finally:
+                session.close()
 
             # 6. Save Razorpay order ID
             order.razorpay_order_id = razorpay_order['id']
@@ -263,6 +278,36 @@ class CreateRazorpayOrderView(generics.GenericAPIView):
                 order.delete()
             return Response(
                 {"error": str(error)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as error:
+            if order and not order.razorpay_order_id:
+                order.delete()
+            print("RAZORPAY CONNECTION ERROR:", repr(error))
+
+            response_data = {
+                "error": "Could not connect to Razorpay. Please check your internet connection and try again."
+            }
+            if settings.DEBUG:
+                response_data["details"] = str(error)
+
+            return Response(
+                response_data,
+                status=status.HTTP_503_SERVICE_UNAVAILABLE
+            )
+
+        except razorpay.errors.BadRequestError as error:
+            if order and not order.razorpay_order_id:
+                order.delete()
+            print("RAZORPAY BAD REQUEST:", repr(error))
+
+            msg = str(error)
+            if msg == "Access Denied":
+                msg = "Razorpay Access Denied: check that your current public IPv4 is whitelisted in Razorpay Test Mode."
+
+            return Response(
+                {"error": msg},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
@@ -314,8 +359,9 @@ class VerifyRazorpayPaymentView(generics.GenericAPIView):
                 "status": order.status
             }, status=status.HTTP_200_OK)
 
+        rzp_client, session = get_razorpay_client()
         try:
-            client.utility.verify_payment_signature({
+            rzp_client.utility.verify_payment_signature({
                 'razorpay_order_id': razorpay_order_id,
                 'razorpay_payment_id': razorpay_payment_id,
                 'razorpay_signature': razorpay_signature
@@ -327,6 +373,8 @@ class VerifyRazorpayPaymentView(generics.GenericAPIView):
                 {"error": "Payment signature verification failed"},
                 status=status.HTTP_400_BAD_REQUEST
             )
+        finally:
+            session.close()
 
         try:
             with transaction.atomic():
