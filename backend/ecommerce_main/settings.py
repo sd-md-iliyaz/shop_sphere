@@ -92,7 +92,7 @@ WSGI_APPLICATION = 'ecommerce_main.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASE_URL = config('DATABASE_URL', default='')
+DATABASE_URL = config('DATABASE_URL', default=' ')
 if DATABASE_URL:
     parsed_db = urlparse(DATABASE_URL)
     DATABASES = {
