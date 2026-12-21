@@ -194,11 +194,9 @@ MAILERS = {
 }
 
 CORS_ALLOWED_ORIGINS = [
-    origin for origin in config(
-        'CORS_ALLOWED_ORIGINS',
-        default='http://localhost:5173,http://127.0.0.1:5173',
-        cast=Csv()
-    ) if origin
+    origin.strip()
+    for origin in config('CORS_ALLOWED_ORIGINS', default='').split(',')
+    if origin.strip()
 ]
 
 MEDIA_URL = '/media/'
@@ -218,3 +216,4 @@ RAZORPAY_KEY_ID = config('RAZORPAY_KEY_ID')
 RAZORPAY_KEY_SECRET = config('RAZORPAY_KEY_SECRET')
 
 STATICFILES_STORAGE = 'whitenoise.storage.StaticFilesStorage'
+
