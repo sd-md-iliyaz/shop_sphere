@@ -212,8 +212,8 @@ SIMPLE_JWT = {
     'REFRESH_TOKEN_LIFETIME':timedelta(days=5)
 }
 
-RAZORPAY_KEY_ID = config('RAZORPAY_KEY_ID')
-RAZORPAY_KEY_SECRET = config('RAZORPAY_KEY_SECRET')
+RAZORPAY_KEY_ID = config('RAZORPAY_KEY_ID').strip()
+RAZORPAY_KEY_SECRET = config('RAZORPAY_KEY_SECRET').strip()
 
 STATICFILES_STORAGE = 'whitenoise.storage.StaticFilesStorage'
 

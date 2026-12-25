@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useState } from 'react'
 import Header from './Header'
-import suzume from '../assets/suzume.jpg'
+import HeroCarousel from './HeroCarousel'
 import { Link, useSearchParams } from 'react-router-dom'
 import Footer from './Footer'
 import { CartContext } from '../Context/CartProvider'
@@ -69,13 +69,8 @@ function Home() {
     <div className='min-h-screen flex flex-col bg-slate-50/40'>
       <Header />
       <main className='flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8'>
-        {/* Hero Banner */}
-        <div
-          className='relative h-52 sm:h-72 md:h-80 lg:h-96 bg-blue-500 bg-cover bg-center rounded-b-xl overflow-hidden shadow-md'
-          style={{ backgroundImage: `url(${suzume})` }}
-        >
-          <div className='absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent' />
-        </div>
+        {/* Hero Image Carousel */}
+        {!query && <HeroCarousel />}
 
         {/* Section Header */}
         <div className='flex flex-wrap justify-between items-center gap-3 my-7'>

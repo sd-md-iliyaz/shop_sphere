@@ -19,15 +19,26 @@ def get_razorpay_client():
     Create a fresh Razorpay client with retries enabled and Connection: close
     so idle/stale keep-alive sockets don't raise RemoteDisconnected errors.
     """
+    key_id = (settings.RAZORPAY_KEY_ID or '').strip()
+    key_secret = (settings.RAZORPAY_KEY_SECRET or '').strip()
     session = requests.Session()
     session.headers.update({'Connection': 'close'})
     rzp_client = razorpay.Client(
         session=session,
-        auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET),
+        auth=(key_id, key_secret),
         max_retries=3,
     )
     rzp_client.retry_enabled = True
     return rzp_client, session
+
+
+def _razorpay_key_mode():
+    key_id = (settings.RAZORPAY_KEY_ID or '').strip()
+    if key_id.startswith('rzp_test_'):
+        return 'test'
+    if key_id.startswith('rzp_live_'):
+        return 'live'
+    return 'unknown'
 
 # Create your views here.
 def home(request):
@@ -191,6 +202,14 @@ class CreateRazorpayOrderView(generics.GenericAPIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        key_id = (settings.RAZORPAY_KEY_ID or '').strip()
+        key_secret = (settings.RAZORPAY_KEY_SECRET or '').strip()
+        if not key_id or not key_secret:
+            return Response(
+                {"error": "Razorpay API keys are not configured on the server."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
         order = None
         try:
             with transaction.atomic():
@@ -266,7 +285,7 @@ class CreateRazorpayOrderView(generics.GenericAPIView):
                     "message": "Razorpay order created successfully",
                     "order_id": order.id,
                     "razorpay_order_id": razorpay_order['id'],
-                    "razorpay_key": settings.RAZORPAY_KEY_ID,
+                    "razorpay_key": key_id,
                     "amount": amount_paise,
                     "currency": "INR"
                 },
@@ -300,15 +319,32 @@ class CreateRazorpayOrderView(generics.GenericAPIView):
         except razorpay.errors.BadRequestError as error:
             if order and not order.razorpay_order_id:
                 order.delete()
-            print("RAZORPAY BAD REQUEST:", repr(error))
+            key_mode = _razorpay_key_mode()
+            print(f"RAZORPAY BAD REQUEST (mode={key_mode}):", repr(error))
 
             msg = str(error)
             if msg == "Access Denied":
-                msg = "Razorpay Access Denied: check that your current public IPv4 is whitelisted in Razorpay Test Mode."
+                msg = (
+                    f"Razorpay Access Denied (server key mode: {key_mode}). "
+                    "Verify the Railway RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET match an active "
+                    "Razorpay Test Mode key pair (not revoked/old), confirm IP whitelist is "
+                    "turned off in that exact Razorpay account (wait 1–2 min after toggling), "
+                    "or use Cash on Delivery while resolving Razorpay account restrictions."
+                )
 
             return Response(
                 {"error": msg},
                 status=status.HTTP_400_BAD_REQUEST
+            )
+
+        except (razorpay.errors.GatewayError, razorpay.errors.ServerError) as error:
+            if order and not order.razorpay_order_id:
+                order.delete()
+            key_mode = _razorpay_key_mode()
+            print(f"RAZORPAY SERVER/GATEWAY ERROR (mode={key_mode}):", repr(error))
+            return Response(
+                {"error": str(error) or "Razorpay service is temporarily unavailable."},
+                status=status.HTTP_502_BAD_GATEWAY
             )
 
         except Exception as error:
