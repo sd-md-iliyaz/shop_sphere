@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { AuthContext } from '../Context/Authprovider'
 import { CartContext } from '../Context/CartProvider'
 import profile from '../assets/profile.png'
@@ -11,6 +11,7 @@ const Header = () => {
   const [category, setCategory] = useState([])
   const [search, setSearch] = useState('')
   const navigate = useNavigate()
+  const location = useLocation()
 
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0)
 
@@ -25,13 +26,17 @@ const Header = () => {
     const getCategory = async () => {
       try {
         const response = await axiosInstance.get('categories/')
-        setCategory(response.data)
+        setCategory(Array.isArray(response.data) ? response.data : [])
       } catch (error) {
         console.log(error)
       }
     }
     getCategory()
   }, [])
+
+  const currentCategoryId = location.pathname.startsWith('/category/')
+    ? location.pathname.split('/')[2]
+    : 'all'
 
   const getCategory = (id) => {
     if (id === 'all') {
@@ -43,70 +48,114 @@ const Header = () => {
 
   const handleSearch = (e) => {
     e.preventDefault()
-    navigate(`/?search=${encodeURIComponent(search.trim())}`)
+    const trimmed = search.trim()
+    navigate(trimmed ? `/?search=${encodeURIComponent(trimmed)}` : '/')
   }
 
   return (
-    <header className='border-b border-slate-300 bg-white'>
-      <div className='flex flex-wrap items-center justify-between gap-4 px-6 py-3'>
-        <Link className='text-3xl font-bold whitespace-nowrap' to='/'>
+    <header className='sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-sm shadow-sm'>
+      <div className='max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3 md:gap-4'>
+        {/* Brand */}
+        <Link className='text-2xl sm:text-3xl font-bold whitespace-nowrap tracking-tight' to='/'>
           Shop<span className='text-orange-600'>Sphere</span>
         </Link>
 
-        <nav className='flex items-center gap-4 text-sm font-medium'>
-          <Link to='/' className='text-black hover:text-orange-500'>Home</Link>
-          <a className='text-black hover:text-orange-500' href='/#products'>Products</a>
+        {/* Nav links */}
+        <nav className='hidden sm:flex items-center gap-5 text-sm font-medium'>
+          <NavLink
+            to='/'
+            end
+            className={({ isActive }) =>
+              isActive ? 'text-orange-600 font-semibold' : 'text-slate-700 hover:text-orange-600 transition-colors'
+            }
+          >
+            Home
+          </NavLink>
+          <a
+            className='text-slate-700 hover:text-orange-600 transition-colors'
+            href='/#products'
+          >
+            Products
+          </a>
         </nav>
 
-        <select
-          className='py-2 px-3 rounded border border-slate-300 bg-white text-sm'
-          defaultValue='all'
-          onChange={(e) => getCategory(e.target.value)}
-        >
-          <option value='all'>All Categories</option>
-          {category.map((c) => (
-            <option value={c.id} key={c.id}>{c.c_name}</option>
-          ))}
-        </select>
-
-        <form onSubmit={handleSearch} className='flex items-center bg-slate-200 px-3 rounded h-10'>
-          <span className='mr-2'>🔍</span>
-          <input
-            type='text'
-            name='search'
-            placeholder='Search products...'
-            className='bg-transparent py-1 w-44 sm:w-56 outline-none text-sm'
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </form>
-
-        <div className='flex items-center gap-4 text-sm'>
+        {/* Right Actions (stays on top row on mobile) */}
+        <div className='flex items-center gap-3 sm:gap-4 text-sm md:order-last'>
           {isLoggedIn ? (
             <>
-              <button type='button' onClick={handleLogout} className='hover:text-orange-500'>
+              <button
+                type='button'
+                onClick={handleLogout}
+                className='text-slate-700 hover:text-orange-600 font-medium transition-colors'
+              >
                 Logout
               </button>
-              <NavLink to='/profile' className={({ isActive }) => isActive ? 'border-b-2 border-orange-600 pb-0.5' : ''}>
-                <img src={profile} className='h-7 w-7' alt='Profile' />
+              <NavLink
+                to='/profile'
+                title='My Profile'
+                className={({ isActive }) =>
+                  `p-1 rounded-full transition-colors ${isActive ? 'ring-2 ring-orange-500' : 'hover:bg-slate-100'}`
+                }
+              >
+                <img src={profile} className='h-6 w-6 sm:h-7 sm:w-7' alt='Profile' />
               </NavLink>
             </>
           ) : (
-            <div className='whitespace-nowrap'>
-              <Link to='/login' className='hover:text-orange-500'>Sign in</Link>
-              {' | '}
-              <Link to='/register' className='hover:text-orange-500'>Register</Link>
+            <div className='whitespace-nowrap text-slate-700'>
+              <Link to='/login' className='hover:text-orange-600 font-medium transition-colors'>
+                Sign in
+              </Link>
+              <span className='mx-1.5 text-slate-300'>|</span>
+              <Link to='/register' className='hover:text-orange-600 font-medium transition-colors'>
+                Register
+              </Link>
             </div>
           )}
 
-          <Link to='/cart' className='relative text-xl whitespace-nowrap'>
-            🛒
+          <Link
+            to='/cart'
+            aria-label={`Cart with ${cartCount} items`}
+            className='relative inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-slate-100 transition-colors text-xl whitespace-nowrap'
+          >
+            <span>🛒</span>
             {cartCount > 0 && (
-              <span className='ml-1 inline-flex items-center justify-center rounded-full bg-orange-600 text-white text-xs font-bold px-1.5 py-0.5'>
+              <span className='inline-flex items-center justify-center min-w-[20px] h-5 rounded-full bg-orange-600 text-white text-xs font-bold px-1.5'>
                 {cartCount}
               </span>
             )}
           </Link>
+        </div>
+
+        {/* Category + Search (wraps cleanly into row 2 on mobile) */}
+        <div className='w-full md:w-auto md:flex-1 flex items-center justify-center gap-2 sm:gap-3'>
+          <select
+            aria-label='Select category'
+            className='py-2 px-2.5 sm:px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 max-w-[140px] sm:max-w-none shrink-0'
+            value={currentCategoryId}
+            onChange={(e) => getCategory(e.target.value)}
+          >
+            <option value='all'>All Categories</option>
+            {category.map((c) => (
+              <option value={c.id} key={c.id}>
+                {c.c_name}
+              </option>
+            ))}
+          </select>
+
+          <form
+            onSubmit={handleSearch}
+            className='flex flex-1 md:flex-initial md:w-72 lg:w-80 items-center bg-slate-100 border border-slate-200 px-3 rounded-lg h-10 focus-within:bg-white focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/20 transition-all'
+          >
+            <span className='mr-2 text-slate-500 text-sm'>🔍</span>
+            <input
+              type='text'
+              name='search'
+              placeholder='Search products...'
+              className='bg-transparent py-1 w-full outline-none text-sm text-slate-800 placeholder:text-slate-400'
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </form>
         </div>
       </div>
     </header>
